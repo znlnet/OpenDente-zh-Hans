@@ -37,7 +37,7 @@ jobs:
   build:
     needs: prepare
     if: needs.prepare.outputs.build == 'yes'
-    runs-on: macos-26
+    runs-on: macos-15-intel
     outputs:
       tree: ${{ steps.sync.outputs.tree }}
     steps:
