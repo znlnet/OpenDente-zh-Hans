@@ -101,10 +101,15 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             content: content,
             trigger: nil
         )
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error {
-                log.error("Failed to deliver notification: \(error.localizedDescription, privacy: .public)")
-            }
+        UNUserNotificationCenter.current().add(
+            request,
+            withCompletionHandler: Self.handleDeliveryResult
+        )
+    }
+
+    private nonisolated static func handleDeliveryResult(_ error: Error?) {
+        if let error {
+            log.error("Failed to deliver notification: \(error.localizedDescription, privacy: .public)")
         }
     }
 
