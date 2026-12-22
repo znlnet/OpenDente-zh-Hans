@@ -9,32 +9,9 @@ permissions:
   contents: read
 concurrency:
   group: opendente-zh
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
-  source:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      ref: ${{ steps.init.outputs.ref }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: init
-        run: |
-          test "$GITHUB_REF" = refs/heads/main
-          if test -f zh-Hans.patch && ! test -e .upstream; then
-            test "$(git hash-object zh-Hans.patch)" = 29de75c403bd30976a3970b4d6799265b729d57c
-            base=06c5a8199f5c0657374e667073b3aa6a75f50df8
-            git fetch --no-tags https://github.com/killerk3emstar/OpenDente.git "$base"
-            git restore --source="$base" --staged --worktree -- .gitignore LICENSE OpenDente OpenDenteHelper OpenDenteTests README.md Shared project.yml screenshots
-            git apply --index zh-Hans.patch
-            git rm zh-Hans.patch
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '导入 OpenDente 源码并应用简体中文翻译'
-            git push origin HEAD:refs/heads/main
-          fi
-          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   prepare:
-    needs: source
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
@@ -43,7 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.source.outputs.ref }}
           persist-credentials: false
           fetch-depth: 0
       - id: plan
@@ -59,15 +35,14 @@ jobs:
             echo "build=yes" >> "$GITHUB_OUTPUT"
           fi
   build:
-    needs: [source, prepare]
+    needs: prepare
     if: needs.prepare.outputs.build == 'yes'
-    runs-on: macos-15
+    runs-on: macos-26
     outputs:
       tree: ${{ steps.sync.outputs.tree }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.source.outputs.ref }}
           persist-credentials: false
       - id: sync
         env:
@@ -85,14 +60,12 @@ jobs:
           path: dist/
           if-no-files-found: error
   publish:
-    needs: [source, prepare, build]
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.ref }}
       - uses: actions/download-artifact@v4
         with:
           name: app
