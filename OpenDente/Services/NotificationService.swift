@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 import os.log
 
 private let log = Logger(subsystem: "com.opendente.app", category: "Notifications")
