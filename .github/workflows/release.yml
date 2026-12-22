@@ -1,0 +1,120 @@
+name: 同步并发布简体中文版
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: opendente-zh
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      ref: ${{ steps.init.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: init
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          if test -f zh-Hans.patch && ! test -e .upstream; then
+            test "$(git hash-object zh-Hans.patch)" = 29de75c403bd30976a3970b4d6799265b729d57c
+            base=06c5a8199f5c0657374e667073b3aa6a75f50df8
+            git fetch --no-tags https://github.com/killerk3emstar/OpenDente.git "$base"
+            git restore --source="$base" --staged --worktree -- .gitignore LICENSE OpenDente OpenDenteHelper OpenDenteTests README.md Shared project.yml screenshots
+            git apply --index zh-Hans.patch
+            git rm zh-Hans.patch
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '导入 OpenDente 源码并应用简体中文翻译'
+            git push origin HEAD:refs/heads/main
+          fi
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  prepare:
+    needs: source
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/sync.sh
+          sha=$(cat .upstream)
+          tag="zh-Hans-${sha:0:10}-$(git write-tree | cut -c1-10)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+  build:
+    needs: [source, prepare]
+    if: needs.prepare.outputs.build == 'yes'
+    runs-on: macos-15
+    outputs:
+      tree: ${{ steps.sync.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+          persist-credentials: false
+      - id: sync
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          bash scripts/sync.sh "$SHA"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          if ! git diff --cached --quiet; then git -c user.name=builder -c user.email=builder@localhost commit -m "同步 $SHA"; fi
+      - run: |
+          brew install xcodegen
+          bash scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: [source, prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: ${{ runner.temp }}/release
+      - env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TREE: ${{ needs.build.outputs.tree }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          bash scripts/sync.sh "$SHA"
+          test "$(git write-tree)" = "$TREE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m "同步 OpenDente $SHA"
+          fi
+          git push origin HEAD:refs/heads/main
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" \
+            --prerelease --title "OpenDente 简体中文测试版 · ${SHA:0:10}" \
+            --notes "非官方简体中文版，适用于 Apple 芯片、macOS 14 及以上。使用临时签名，未经 Apple 公证。辅助程序需要管理员权限并会写入 SMC。对应源码见本发布页。上游 https://github.com/killerk3emstar/OpenDente/commit/$SHA" \
+            OpenDente-zh-Hans-arm64.zip SHA256SUMS.txt LICENSE
