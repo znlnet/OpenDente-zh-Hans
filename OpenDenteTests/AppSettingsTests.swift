@@ -5,20 +5,11 @@ import XCTest
 final class AppSettingsTests: XCTestCase {
 
     private let suiteName = "com.opendente.tests.settings"
-    private var settings: AppSettings!
-
-    override func setUp() {
-        super.setUp()
+    private lazy var settings: AppSettings = {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        settings = AppSettings(defaults: defaults)
-    }
-
-    override func tearDown() {
-        UserDefaults.standard.removePersistentDomain(forName: suiteName)
-        settings = nil
-        super.tearDown()
-    }
+        return AppSettings(defaults: defaults)
+    }()
 
     // MARK: - Charge Limit Validation
 
