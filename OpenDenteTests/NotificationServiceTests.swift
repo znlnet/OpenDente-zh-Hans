@@ -5,23 +5,12 @@ import XCTest
 final class NotificationServiceTests: XCTestCase {
 
     private let suiteName = "com.opendente.tests.notifications"
-    private var service: NotificationService!
-    private var settings: AppSettings!
-
-    override func setUp() {
-        super.setUp()
+    private lazy var service = NotificationService()
+    private lazy var settings: AppSettings = {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        service = NotificationService()
-        settings = AppSettings(defaults: defaults)
-    }
-
-    override func tearDown() {
-        UserDefaults.standard.removePersistentDomain(forName: suiteName)
-        service = nil
-        settings = nil
-        super.tearDown()
-    }
+        return AppSettings(defaults: defaults)
+    }()
 
     // MARK: - Gating
 
